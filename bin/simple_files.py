@@ -75,6 +75,11 @@ FILES = "gamelog", "schedule", "park", "roster", "bio"
 DOS_EOF = chr(26)
 
 
+def write_frame(frame: pandas.DataFrame, target: Path, compression: str = "zstd") -> None:
+    table = pa.Table.from_pandas(frame, preserve_index=False).replace_schema_metadata(None)
+    pq.write_table(table, target, compression=compression)
+
+
 def get_prebuilt_csvs(retrosheet_base: Path, output_base: Path = OUTPUT_PATH) -> bool:
     franchise_header = ["current_franchise_id", "team_id", "league", "division", "location", "nickname",
                         "alternate_nicknames", "date_start", "date_end", "city", "state"]
@@ -82,10 +87,8 @@ def get_prebuilt_csvs(retrosheet_base: Path, output_base: Path = OUTPUT_PATH) ->
     if not source.is_file():
         LOG.warning("%s is missing from the Corpus revision; skipping franchise.parquet", source)
         return False
-    (pandas
-     .read_csv(source, names=franchise_header, parse_dates=["date_start", "date_end"])
-     .to_parquet(output_base / "franchise.parquet", index=False)
-     )
+    frame = pandas.read_csv(source, names=franchise_header, parse_dates=["date_start", "date_end"])
+    write_frame(frame, output_base / "franchise.parquet", compression="snappy")
     return True
 
 
@@ -193,7 +196,7 @@ def convert_csv_dir(source: Path, output: Path, *, required: bool) -> list[Path]
     for csv_path in sorted(source.glob("*.csv")):
         target = output / f"{table_name(csv_path.stem)}.parquet"
         frame = read_verbatim_csv(csv_path)
-        frame.to_parquet(target, index=False, compression="zstd")
+        write_frame(frame, target)
         LOG.info("Wrote %s rows=%d -> %s", csv_path.name, len(frame), target)
         written.append(target)
     return written

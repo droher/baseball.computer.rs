@@ -169,3 +169,20 @@ def test_umpire_rosters_take_their_year_from_the_file_name(tmp_path: Path) -> No
 def test_missing_discrepancies_and_umpire_rosters_are_skipped(tmp_path: Path) -> None:
     assert simple_files.write_discrepancies(tmp_path, tmp_path) is None
     assert simple_files.write_umpire_rosters(tmp_path, tmp_path) is None
+
+
+def test_tables_written_from_pandas_carry_no_schema_metadata(tmp_path: Path) -> None:
+    source = tmp_path / "lahman"
+    source.mkdir()
+    (source / "Teams.csv").write_text("yearID,teamID,W\n1925,BBB,40\n")
+    retrosheet = tmp_path / "retrosheet"
+    retrosheet.mkdir()
+    (retrosheet / "CurrentNames.csv").write_text(
+        "ANA,ANA,AL,W,Los Angeles,Angels,,2005-04-05,,Anaheim,CA\n"
+    )
+
+    written = simple_files.convert_csv_dir(source, tmp_path / "out", required=True)
+    assert simple_files.get_prebuilt_csvs(retrosheet, tmp_path / "out") is True
+
+    for path in [*written, tmp_path / "out" / "franchise.parquet"]:
+        assert pq.ParquetFile(path).schema_arrow.metadata is None
