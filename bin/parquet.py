@@ -1,3 +1,4 @@
+import argparse
 import glob
 import os
 import sys
@@ -125,8 +126,10 @@ def file_to_data_frame_to_parquet(local_file: str, parquet_file: str) -> None:
     )
     if stem in {"games", "box_score_games"}:
         table = restore_scorer_provenance_strings(local_file, table)
-    if "event" in local_file:
-        table = table.sort_by("event_key")
+    sort_keys = (
+        ["event_key"] if "event_key" in table.column_names else table.column_names
+    )
+    table = table.sort_by([(name, "ascending") for name in sort_keys])
     parquet.write_table(
         table,
         parquet_file,
@@ -175,6 +178,13 @@ def convert_directory(csv_dir: Path, parquet_dir: Path) -> tuple[list[str], list
 
 
 if __name__ == "__main__":
-    _, failures = convert_directory(Path("csv"), Path("parquet"))
+    arguments = argparse.ArgumentParser(
+        description="Convert the parser's CSVs to parquet"
+    )
+    arguments.add_argument("--csv", type=Path, default=Path("csv"))
+    arguments.add_argument("--out", type=Path, default=Path("parquet"))
+    options = arguments.parse_args()
+    options.out.mkdir(parents=True, exist_ok=True)
+    _, failures = convert_directory(options.csv, options.out)
     if failures:
         sys.exit(f"Failed to convert {len(failures)} tables: {', '.join(failures)}")

@@ -12,7 +12,7 @@ class ParquetReader(Protocol):
     def read_table(self, source: Path) -> pa.Table: ...
 
 
-pyarrow_parquet = cast(ParquetReader, import_module("pyarrow.parquet"))
+pyarrow_parquet = cast(ParquetReader, cast(object, import_module("pyarrow.parquet")))
 
 
 class ParquetConverter(Protocol):
@@ -34,7 +34,7 @@ def load_converter() -> ParquetConverter:
         raise RuntimeError(f"could not load converter from {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return cast(ParquetConverter, module)
+    return cast(ParquetConverter, cast(object, module))
 
 
 parquet_converter = load_converter()
@@ -142,7 +142,7 @@ def test_scorer_columns_preserve_numeric_strings_and_all_empty_nulls(
     table = pyarrow_parquet.read_table(destination)
     assert table.schema.field("official_scorer").type == pa.string()
     assert table.schema.field("source_scorer").type == pa.string()
-    assert table.to_pylist() == [
+    assert sorted(table.to_pylist(), key=lambda row: str(row["game_id"])) == [
         {
             "game_id": "ABC202404010",
             "event_key": 2,
@@ -218,9 +218,55 @@ def test_a_table_that_fails_to_convert_is_reported(tmp_path: Path) -> None:
     parquet_dir = tmp_path / "parquet"
     csv_dir.mkdir()
     parquet_dir.mkdir()
-    (csv_dir / "events.csv").write_text("game_id,event_key\nBOS202604010,not-a-number\n")
+    (csv_dir / "events.csv").write_text(
+        "game_id,event_key\nBOS202604010,not-a-number\n"
+    )
 
     converted, failed = parquet_converter.convert_directory(csv_dir, parquet_dir)
 
     assert converted == []
     assert failed == ["events"]
+
+
+def test_row_order_of_the_csv_does_not_change_the_parquet(tmp_path: Path) -> None:
+    header = "game_id,side,seq,player_id\n"
+    rows = ["G2,Home,1,b\n", "G1,Away,2,a\n", "G1,Away,1,\n", "G1,Home,1,c\n"]
+    outputs: list[bytes] = []
+    for name, ordered in (("first", rows), ("second", rows[::-1])):
+        source = tmp_path / name / "box_score_batting_lines.csv"
+        source.parent.mkdir()
+        _ = source.write_text(header + "".join(ordered))
+        target = tmp_path / name / "box_score_batting_lines.parquet"
+        parquet_converter.file_to_data_frame_to_parquet(str(source), str(target))
+        outputs.append(target.read_bytes())
+
+    assert outputs[0] == outputs[1]
+
+
+def test_event_tables_keep_event_key_order_whatever_the_folder_name(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "events-folder" / "event_baserunners.csv"
+    source.parent.mkdir()
+    _ = source.write_text("game_id,event_key,runner\nG1,3,x\nG1,1,z\nG1,2,y\n")
+    target = tmp_path / "event_baserunners.parquet"
+
+    parquet_converter.file_to_data_frame_to_parquet(str(source), str(target))
+
+    table = pyarrow_parquet.read_table(target)
+    assert table.column("event_key").to_pylist() == [1, 2, 3]
+    assert table.column("runner").to_pylist() == ["z", "y", "x"]
+
+
+def test_games_in_a_folder_named_event_still_convert(tmp_path: Path) -> None:
+    source = tmp_path / "event" / "games.csv"
+    source.parent.mkdir()
+    _ = source.write_text("game_id,site\nG2,P\nG1,Q\n")
+    target = tmp_path / "games.parquet"
+
+    parquet_converter.file_to_data_frame_to_parquet(str(source), str(target))
+
+    assert pyarrow_parquet.read_table(target).column("game_id").to_pylist() == [
+        "G1",
+        "G2",
+    ]

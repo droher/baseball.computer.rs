@@ -99,53 +99,9 @@ jobs:
           GH_TOKEN: ${{ secrets.MIRROR_TOKEN }}
           REVISION: ${{ needs.revision.outputs.revision }}
 
-  simple_files:
-    name: Parse simple files
-    needs: [python, revision, corpus]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/cache/restore@v4
-        with:
-          path: corpus
-          key: corpus-${{ needs.revision.outputs.revision }}
-          fail-on-cache-miss: true
-
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-
-      - run: uv sync --extra ci --frozen
-      - run: uv run python bin/corpus_coverage.py --corpus corpus
-      - run: uv run python bin/simple_files.py --corpus corpus
-      - run: uv run python bin/biodata.py --corpus corpus
-
-      - if: inputs.publish && github.ref == 'refs/heads/master'
-        run: |
-          uv run aws s3 sync --endpoint-url="$R2_ENDPOINT" \
-            retrosheet_simple s3://timeball/misc \
-            --exclude '*' --include '*.parquet' --delete
-          uv run aws s3 sync --endpoint-url="$R2_ENDPOINT" \
-            biodata s3://timeball/biodata \
-            --exclude '*' --include '*.parquet' --delete
-          uv run aws s3 sync --endpoint-url="$R2_ENDPOINT" \
-            baseballdatabank s3://timeball/baseballdatabank \
-            --exclude '*' --include '*.parquet' --delete
-          uv run aws s3 sync --endpoint-url="$R2_ENDPOINT" \
-            ngl_stats s3://timeball/ngl_stats \
-            --exclude '*' --include '*.parquet' --delete
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_KEY }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET }}
-          AWS_DEFAULT_REGION: auto
-          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
-          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-
-  pbp:
-    name: Create play-by-play
-    needs: [build, revision, corpus]
+  sources:
+    name: Build the sources
+    needs: [build, python, revision, corpus]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -165,20 +121,22 @@ jobs:
           cache-dependency-glob: "uv.lock"
 
       - run: uv sync --extra ci --frozen
-      - run: mkdir csv parquet
-      - run: ./target/release/baseball-computer -i corpus/retrosheet -o csv
-      - run: uv run python bin/parquet.py
+      - run: uv run python bin/build_sources.py --corpus corpus --out sources
 
       - uses: actions/upload-artifact@v4
         with:
-          name: findings-${{ needs.revision.outputs.revision }}
-          path: csv/findings.csv
+          name: sources-${{ needs.revision.outputs.revision }}
+          path: |
+            sources/sources.json
+            sources/findings.csv
 
       - if: inputs.publish && github.ref == 'refs/heads/master'
         run: |
-          uv run aws s3 sync --endpoint-url="$R2_ENDPOINT" \
-            parquet s3://timeball/event \
-            --exclude '*' --include '*.parquet' --delete
+          for folder in event misc biodata baseballdatabank ngl_stats; do
+            uv run aws s3 sync --endpoint-url="$R2_ENDPOINT" \
+              "sources/$folder" "s3://timeball/$folder" \
+              --exclude '*' --include '*.parquet' --delete
+          done
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET }}
@@ -190,7 +148,7 @@ jobs:
   purge_cache:
     name: Purge Cloudflare cache
     if: inputs.publish && github.ref == 'refs/heads/master'
-    needs: [pbp, simple_files]
+    needs: [sources]
     runs-on: ubuntu-22.04
     steps:
       # baseball.computer

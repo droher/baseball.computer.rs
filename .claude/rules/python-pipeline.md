@@ -1,13 +1,22 @@
 # Downstream Python pipeline (`bin/`)
 
-After the Rust parser writes CSVs, `bin/parquet.py` and `bin/simple_files.py` produce the Parquet files actually consumed downstream. Per global rules, run Python with `uv`:
+After the Rust parser writes CSVs, `bin/parquet.py` and `bin/simple_files.py` produce the Parquet files actually consumed downstream. `bin/build_sources.py` runs the whole chain for one Corpus revision, and CI publishes its output:
+
+```bash
+cargo build --release
+uv run python bin/build_sources.py --corpus <corpus> --out <sources>   # <sources> must be empty or absent
+```
+
+It writes the folders R2 serves (`event/`, `misc/`, `baseballdatabank/`, `ngl_stats/`, `biodata/`), the parser's `findings.csv`, `parser.log`, and `sources.json`: the Corpus revision from `<corpus>/REVISION.json`, this repo's commit and the parser binary's SHA-256, and the SHA-256 and size of every parquet file. It refuses a corpus without `REVISION.json` and a source folder with no parquet. `--keep-csv` keeps the parser CSVs (about 9 GB) under `csv/`. baseball.computer's candidate builder reads this folder.
+
+The individual steps, per global rules run with `uv`:
 
 ```bash
 uv sync                                                     # default deps (pyarrow/pandas/sqlalchemy/boxball-schemas)
 uv sync --extra ci                                          # adds awscli for `uv run aws s3 sync ...`
-uv run python bin/parquet.py                                # csv/*.csv -> parquet/*.parquet (zstd, dictionary, DELTA_BINARY_PACKED on event_key); skips findings.csv and exits nonzero if any table fails to convert
+uv run python bin/parquet.py [--csv csv --out parquet]     # csv/*.csv -> parquet/*.parquet (zstd, dictionary, DELTA_BINARY_PACKED on event_key); skips findings.csv and exits nonzero if any table fails to convert
 uv run python bin/corpus_coverage.py --corpus <corpus>     # fails if any Corpus file has neither a published table nor a reason it is unpublished
-uv run python bin/simple_files.py --corpus <corpus>         # gamelog/schedule/park/roster/bio/franchise/discrepancy/umpire_roster -> retrosheet_simple/, lahman/ -> baseballdatabank/, retrosheet/ngl_stats/ -> ngl_stats/
+uv run python bin/simple_files.py --corpus <corpus>         # (--misc-out, --lahman-out, --ngl-stats-out move the outputs) gamelog/schedule/park/roster/bio/franchise/discrepancy/umpire_roster -> retrosheet_simple/, lahman/ -> baseballdatabank/, retrosheet/ngl_stats/ -> ngl_stats/
 uv run python bin/biodata.py --corpus <corpus>              # retrosheet/{teams,coaches,relatives,ejections,managers0,umpires0}.csv -> biodata/*.parquet
 uv run --group dev python -m pytest -q bin                  # Python helper tests
 ```

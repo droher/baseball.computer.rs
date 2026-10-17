@@ -237,7 +237,7 @@ def parse_simple_files(retrosheet_base: Path, output_base: Path = OUTPUT_PATH) -
                     lines.add(new_line)
                 fout.write(new_line.strip() + "\n")
 
-    output_base.mkdir(exist_ok=True)
+    output_base.mkdir(parents=True, exist_ok=True)
     subdirs = {subdir: retrosheet_base / subdir for subdir in RETROSHEET_SUBDIRS}
 
     print("Writing simple files...")
@@ -325,16 +325,19 @@ def write_files(output_base: Path = OUTPUT_PATH) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--corpus", type=Path, required=True, help="Corpus revision root")
+    parser.add_argument("--misc-out", type=Path, default=OUTPUT_PATH)
+    parser.add_argument("--lahman-out", type=Path, default=LAHMAN_OUTPUT_PATH)
+    parser.add_argument("--ngl-stats-out", type=Path, default=NGL_STATS_OUTPUT_PATH)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     retrosheet_base = args.corpus / "retrosheet"
-    parse_simple_files(retrosheet_base)
-    write_files()
-    get_prebuilt_csvs(retrosheet_base)
-    write_discrepancies(retrosheet_base)
-    write_umpire_rosters(retrosheet_base)
-    convert_csv_dir(args.corpus / "lahman", LAHMAN_OUTPUT_PATH, required=True)
-    convert_csv_dir(retrosheet_base / "ngl_stats", NGL_STATS_OUTPUT_PATH, required=False)
+    parse_simple_files(retrosheet_base, args.misc_out)
+    write_files(args.misc_out)
+    get_prebuilt_csvs(retrosheet_base, args.misc_out)
+    write_discrepancies(retrosheet_base, args.misc_out)
+    write_umpire_rosters(retrosheet_base, args.misc_out)
+    convert_csv_dir(args.corpus / "lahman", args.lahman_out, required=True)
+    convert_csv_dir(retrosheet_base / "ngl_stats", args.ngl_stats_out, required=False)
 
 
 if __name__ == "__main__":
