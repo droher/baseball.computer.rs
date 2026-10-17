@@ -130,6 +130,13 @@ jobs:
             sources/sources.json
             sources/findings.csv
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sources-parquet-${{ needs.revision.outputs.revision }}
+          path: sources/*/*.parquet
+          retention-days: 7
+          compression-level: 0
+
       - if: inputs.publish && github.ref == 'refs/heads/master'
         run: |
           for folder in event misc biodata baseballdatabank ngl_stats; do
