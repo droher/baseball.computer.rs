@@ -382,12 +382,14 @@ impl From<DefenseLine> for RetrosheetEventRecord {
     }
 }
 
+const UNKNOWN_STAT: &str = "-1";
+
 #[derive(Debug, Eq, PartialEq, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct PitchingLineStats {
     pub outs_recorded: u8,
     pub no_out_batters: Option<u8>,
     pub batters_faced: Option<u8>,
-    pub hits: u8,
+    pub hits: Option<u8>,
     pub doubles: Option<u8>,
     pub triples: Option<u8>,
     pub home_runs: Option<u8>,
@@ -409,7 +411,7 @@ impl From<PitchingLineStats> for Vec<u8> {
             stats.outs_recorded,
             stats.no_out_batters.unwrap_or_default(),
             stats.batters_faced.unwrap_or_default(),
-            stats.hits,
+            stats.hits.unwrap_or_default(),
             stats.doubles.unwrap_or_default(),
             stats.triples.unwrap_or_default(),
             stats.home_runs.unwrap_or_default(),
@@ -439,11 +441,16 @@ impl TryFrom<&[&str; 17]> for PitchingLineStats {
                     .context("Bad value for pitching line stat")
             }
         };
+        let hits = if value[3] == UNKNOWN_STAT {
+            None
+        } else {
+            Some(u(3)?)
+        };
         Ok(Self {
             outs_recorded: u(0)?,
             no_out_batters: o(1),
             batters_faced: o(2),
-            hits: u(3)?,
+            hits,
             doubles: o(4),
             triples: o(5),
             home_runs: o(6),
@@ -925,6 +932,24 @@ mod tests {
         assert_eq!(s.hits, 2);
         assert_eq!(s.walks, Some(1));
         assert_eq!(s.strikeouts, Some(1));
+    }
+
+    #[test]
+    fn pitching_line_hits_may_be_unknown_but_not_malformed() {
+        let known: [&str; 17] = [
+            "6", "0", "11", "4", "1", "0", "1", "2", "-1", "1", "0", "0", "0", "0", "0", "0", "0",
+        ];
+        let mut unknown = known;
+        unknown[3] = "-1";
+        let mut malformed = known;
+        malformed[3] = "x";
+
+        assert_eq!(PitchingLineStats::try_from(&known).unwrap().hits, Some(4));
+        let stats = PitchingLineStats::try_from(&unknown).unwrap();
+        assert_eq!(stats.hits, None);
+        assert_eq!(stats.runs, 2);
+        assert_eq!(stats.earned_runs, None);
+        assert!(PitchingLineStats::try_from(&malformed).is_err());
     }
 
     #[test]

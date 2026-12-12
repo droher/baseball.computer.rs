@@ -1172,6 +1172,12 @@ impl RunnerAdvance {
             .any(|fd| fd.fielding_play_type == FieldingPlayType::Error)
     }
 
+    pub fn caught_stealing(&self) -> bool {
+        self.modifiers
+            .iter()
+            .any(|m| matches!(m, RunnerAdvanceModifier::CaughtStealing(_)))
+    }
+
     pub fn is_this_that_one_time_jean_segura_ran_in_reverse(&self) -> bool {
         BaseRunner::from_target_base(self.to) < self.baserunner
     }
@@ -1255,6 +1261,7 @@ pub enum RunnerAdvanceModifier {
         assists: PositionVec,
         putout: FieldingPosition,
     },
+    CaughtStealing(Base),
     Unrecognized(String),
 }
 
@@ -1299,8 +1306,22 @@ impl RunnerAdvanceModifier {
         value
             .split(')')
             .filter(|s| !s.is_empty())
-            .map(Self::parse_single_advance_modifier)
+            .flat_map(Self::parse_advance_modifier_group)
             .collect()
+    }
+
+    fn parse_advance_modifier_group(value: &str) -> Vec<Self> {
+        let nested = value.strip_prefix("(CS").and_then(|rest| {
+            let (base, fielding) = rest.split_once('(')?;
+            Some((Base::from_str(base).ok()?, fielding))
+        });
+        match nested {
+            Some((base, fielding)) => vec![
+                Self::CaughtStealing(base),
+                Self::parse_single_advance_modifier(&format!("({fielding}")),
+            ],
+            None => vec![Self::parse_single_advance_modifier(value)],
+        }
     }
 
     fn parse_single_advance_modifier(value: &str) -> Self {
@@ -2629,6 +2650,37 @@ mod tests {
                 .iter()
                 .any(|p| matches!(p, PlayType::BaserunningPlay(_)))
         );
+    }
+
+    #[test]
+    fn caught_stealing_nested_in_an_advance_is_an_out_with_its_fielders() {
+        let pp = parse("W.1X3(CS3(15))");
+        let advance = &pp.explicit_advances[0];
+        assert!(advance.caught_stealing());
+        assert!(advance.is_out());
+        assert_eq!(
+            advance.fielders_data(),
+            vec![
+                FieldersData::new(FieldingPosition::Pitcher, FieldingPlayType::Assist),
+                FieldersData::new(FieldingPosition::ThirdBaseman, FieldingPlayType::Putout),
+            ]
+        );
+    }
+
+    #[test]
+    fn caught_stealing_nested_in_an_advance_keeps_an_error_and_a_later_putout() {
+        let pp = parse("K.1XH(CS2(2E6))(32)");
+        let advance = &pp.explicit_advances[0];
+        assert!(advance.caught_stealing());
+        assert!(advance.advanced_on_error());
+        assert!(advance.is_out());
+    }
+
+    #[test]
+    fn an_ordinary_out_on_an_advance_is_not_a_caught_stealing() {
+        let pp = parse("S7.1X3(75)");
+        assert!(!pp.explicit_advances[0].caught_stealing());
+        assert!(pp.explicit_advances[0].is_out());
     }
 
     #[test]

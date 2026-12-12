@@ -23,6 +23,7 @@ class Covered:
 
 
 PARSER = "event, game, box_score (the Rust parser)"
+FINDER_FILES = frozenset({".DS_Store"})
 REVISIT = "overlaps a published table; revisit for the information only it holds"
 
 COVERAGE: tuple[Covered, ...] = (
@@ -35,6 +36,8 @@ COVERAGE: tuple[Covered, ...] = (
         Covered(f"retrosheet/{folder}/TEAM*", None, f"{REVISIT}: biodata.teams")
         for folder in ("events", "boxes", "allstar", "postseason")
     ),
+    Covered("retrosheet/teams/TEAM*", None, f"{REVISIT}: biodata.teams"),
+    Covered("retrosheet/wpbl/*", None, "Women's Pro Baseball League: the parser skips it until the league is modeled"),
     Covered("retrosheet/rosters/*.ROS", "misc.roster"),
     Covered("retrosheet/rosters/UMPIRES*.txt", "misc.umpire_roster"),
     Covered("retrosheet/gamelogs/gl*.txt", "misc.gamelog"),
@@ -81,7 +84,11 @@ def uncovered(paths: list[str]) -> tuple[list[str], list[str]]:
 
 
 def corpus_paths(corpus: Path) -> list[str]:
-    return sorted(p.relative_to(corpus).as_posix() for p in corpus.rglob("*") if p.is_file())
+    return sorted(
+        p.relative_to(corpus).as_posix()
+        for p in corpus.rglob("*")
+        if p.is_file() and p.name not in FINDER_FILES
+    )
 
 
 def main() -> int:

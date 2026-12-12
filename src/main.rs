@@ -110,6 +110,7 @@ struct SchemaSink {
 }
 
 const FILE_BUFFER_BYTES: usize = 1 << 20;
+const UNPARSED_LEAGUE_FOLDER: &str = "wpbl";
 const BATCH_THRESHOLD_BYTES: usize = 64 * 1024;
 
 // Per-thread per-schema accumulator. Workers serialize many games into the
@@ -857,6 +858,16 @@ impl FileProcessor {
         s.contains("allas") || s.contains("allpost")
     }
 
+    fn is_unparsed_league(input: &Path, path: &Path) -> bool {
+        path.strip_prefix(input)
+            .unwrap_or(path)
+            .components()
+            .any(|part| {
+                part.as_os_str()
+                    .eq_ignore_ascii_case(UNPARSED_LEAGUE_FOLDER)
+            })
+    }
+
     pub fn par_process_files(&mut self, account_type: AccountType) -> Result<()> {
         // PBP and Deduced share one set so the deduced pass skips PBP-covered
         // games. BoxScore uses its own set because every PBP game also has a
@@ -869,6 +880,7 @@ impl FileProcessor {
             .glob(&self.opt.input)?
             // TODO: Remove once we remove NLB AS dupes
             .filter_ok(|p| !Self::contains_nlb_dupes(p))
+            .filter_ok(|p| !Self::is_unparsed_league(&self.opt.input, p))
             .collect::<Result<Vec<PathBuf>, GlobError>>()?;
         files.par_sort();
         let file_count = files.len();

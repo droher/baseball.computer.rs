@@ -128,6 +128,26 @@ fn official_scorer(output: &Path) -> String {
 }
 
 #[test]
+fn only_a_wpbl_folder_inside_the_input_is_skipped() {
+    let original = include_str!("fixtures/events/2024AS.EVE");
+    let other_game = original
+        .replace("id,ALS202407160", "id,BSH202608020")
+        .replace("info,oscorer,wells701", "info,oscorer,wpbl0001");
+    assert_ne!(other_game, original);
+    let parent = TempDir::new().unwrap();
+    let input = parent.path().join("wpbl");
+    fs::create_dir_all(input.join("wpbl")).unwrap();
+    fs::write(input.join("2024AS.EVE"), original).unwrap();
+    fs::write(input.join("wpbl").join("2026BSH.EVW"), other_game).unwrap();
+    let output = TempDir::new().unwrap();
+    let mut command = Command::new(binary_path());
+    command.arg("-i").arg(&input).arg("-o").arg(output.path());
+
+    assert!(command_status_with_timeout(&mut command).success());
+    assert_eq!(official_scorer(output.path()), "wells701");
+}
+
+#[test]
 fn duplicate_selection_uses_lexical_file_then_in_file_order_for_all_thread_counts() {
     let original = include_str!("fixtures/events/2024AS.EVE");
     let lexical_first = original.replace("info,oscorer,wells701", "info,oscorer,first001");

@@ -637,6 +637,22 @@ pub struct EventBaserunningPlay {
 
 impl EventBaserunningPlay {
     fn from_play(play: &PlayRecord, event_key: EventKey) -> Result<Vec<Self>> {
+        let main_play_count = play.parsed.main_plays.len();
+        let caught_on_advance = play
+            .parsed
+            .explicit_advances
+            .iter()
+            .filter(|advance| advance.caught_stealing())
+            .enumerate()
+            .map(|(i, advance)| {
+                Ok(Self {
+                    event_key,
+                    sequence_id: SequenceId::new(main_play_count + i + 1)
+                        .context("Could not create sequence ID")?,
+                    baserunning_play_type: BaserunningPlayType::CaughtStealing,
+                    baserunner: Some(advance.baserunner),
+                })
+            });
         play.parsed
             .main_plays
             .iter()
@@ -659,6 +675,7 @@ impl EventBaserunningPlay {
                     None
                 }
             })
+            .chain(caught_on_advance)
             .collect::<Result<Vec<Self>>>()
     }
 }

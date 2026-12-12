@@ -137,7 +137,8 @@ The new audit continues through every conflict, so it also finds disagreements
 hidden behind those first annotation failures.
 The August 2026 Retrosheet Release (2026.08) added video-sourced pitch
 sequences to CHN198606170 and SLN197409100. Each adds one token disagreement,
-bringing the manifest to 147 reviewed fingerprints. See
+bringing the manifest to 147 reviewed fingerprints. The December 2026 Release
+(2026.12) resolved 15 of them, which were removed, leaving 132. See
 [pitch_impact_by_year.md](pitch_impact_by_year.md) and the
 [reconciliation CSV](pitch_history_reconciliation_by_year.csv).
 
