@@ -1172,10 +1172,12 @@ impl RunnerAdvance {
             .any(|fd| fd.fielding_play_type == FieldingPlayType::Error)
     }
 
-    pub fn caught_stealing(&self) -> bool {
-        self.modifiers
-            .iter()
-            .any(|m| matches!(m, RunnerAdvanceModifier::CaughtStealing(_)))
+    pub fn stolen_base_attempt(&self) -> Option<BaserunningPlayType> {
+        self.modifiers.iter().find_map(|m| match m {
+            RunnerAdvanceModifier::CaughtStealing(_) => Some(BaserunningPlayType::CaughtStealing),
+            RunnerAdvanceModifier::StolenBase(_) => Some(BaserunningPlayType::StolenBase),
+            _ => None,
+        })
     }
 
     pub fn is_this_that_one_time_jean_segura_ran_in_reverse(&self) -> bool {
@@ -1262,6 +1264,7 @@ pub enum RunnerAdvanceModifier {
         putout: FieldingPosition,
     },
     CaughtStealing(Base),
+    StolenBase(Base),
     Unrecognized(String),
 }
 
@@ -1325,6 +1328,12 @@ impl RunnerAdvanceModifier {
     }
 
     fn parse_single_advance_modifier(value: &str) -> Self {
+        let stolen_base = value
+            .strip_prefix("(SB")
+            .and_then(|base| Base::from_str(base).ok());
+        if let Some(base) = stolen_base {
+            return Self::StolenBase(base);
+        }
         let simple_match = match value {
             "(UR" => Self::UnearnedRun,
             "(TUR" => Self::TeamUnearnedRun,
@@ -2656,7 +2665,10 @@ mod tests {
     fn caught_stealing_nested_in_an_advance_is_an_out_with_its_fielders() {
         let pp = parse("W.1X3(CS3(15))");
         let advance = &pp.explicit_advances[0];
-        assert!(advance.caught_stealing());
+        assert_eq!(
+            advance.stolen_base_attempt(),
+            Some(BaserunningPlayType::CaughtStealing)
+        );
         assert!(advance.is_out());
         assert_eq!(
             advance.fielders_data(),
@@ -2671,15 +2683,36 @@ mod tests {
     fn caught_stealing_nested_in_an_advance_keeps_an_error_and_a_later_putout() {
         let pp = parse("K.1XH(CS2(2E6))(32)");
         let advance = &pp.explicit_advances[0];
-        assert!(advance.caught_stealing());
+        assert_eq!(
+            advance.stolen_base_attempt(),
+            Some(BaserunningPlayType::CaughtStealing)
+        );
         assert!(advance.advanced_on_error());
         assert!(advance.is_out());
     }
 
     #[test]
+    fn stolen_base_nested_in_an_advance_is_a_safe_steal() {
+        for raw in ["W.1-3(SB3)", "BK.3-H(SBH);2-3", "99/P.1-3(SB3)(E3)"] {
+            let pp = parse(raw);
+            let advance = &pp.explicit_advances[0];
+            assert_eq!(
+                advance.stolen_base_attempt(),
+                Some(BaserunningPlayType::StolenBase),
+                "{raw}"
+            );
+            assert!(!advance.is_out(), "{raw}");
+        }
+        assert_eq!(
+            parse("BK.3-H(SBH);2-3").explicit_advances[1].stolen_base_attempt(),
+            None
+        );
+    }
+
+    #[test]
     fn an_ordinary_out_on_an_advance_is_not_a_caught_stealing() {
         let pp = parse("S7.1X3(75)");
-        assert!(!pp.explicit_advances[0].caught_stealing());
+        assert_eq!(pp.explicit_advances[0].stolen_base_attempt(), None);
         assert!(pp.explicit_advances[0].is_out());
     }
 

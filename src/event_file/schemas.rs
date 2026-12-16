@@ -445,14 +445,12 @@ impl EventBaserunners {
     #[allow(clippy::option_if_let_else, clippy::expect_used)]
     fn runner(game_context: &GameContext, event: &E, baserunner: BaseRunner) -> Option<Self> {
         let is_out = event.results.out_on_play.iter().any(|o| o == &baserunner);
-        // Baserunning plays involve the runner if he's specifically mentioned or there is no runner mentioned
-        let baserunning_play_type = event.results.plays_at_base.iter().find_map(|p| {
-            if p.baserunner.unwrap_or(baserunner) == baserunner {
-                Some(p.baserunning_play_type)
-            } else {
-                None
-            }
-        });
+        let plays = &event.results.plays_at_base;
+        let baserunning_play_type = plays
+            .iter()
+            .find(|p| p.baserunner == Some(baserunner))
+            .or_else(|| plays.iter().find(|p| p.baserunner.is_none()))
+            .map(|p| p.baserunning_play_type);
         let attempted_sb = baserunning_play_type
             .is_some_and(super::play::BaserunningPlayType::is_attempted_stolen_base);
         let picked_off = matches!(baserunning_play_type, Some(BaserunningPlayType::PickedOff));
@@ -512,7 +510,7 @@ impl EventBaserunners {
                 } else {
                     None
                 },
-                base_end: if attempted_sb || picked_off {
+                base_end: if is_out && (attempted_sb || picked_off) {
                     None
                 } else {
                     baserunner.to_current_base()
